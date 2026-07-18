@@ -175,7 +175,6 @@ final class Generator implements Listener {
 
     public static void pasteDungeon(BlockClip clip, Block origin, Random rnd) {
         int spawnerCount = 0;
-        int chestCount = 0;
         clip.getStructure().place(origin.getLocation(),
                                   true,
                                   StructureRotation.NONE, Mirror.NONE,
