@@ -7,6 +7,7 @@ import com.cavetale.core.struct.Cuboid;
 import com.cavetale.core.struct.Vec3i;
 import com.cavetale.mytems.Mytems;
 import com.cavetale.structure.cache.Structure;
+import io.papermc.paper.block.TileStateInventoryHolder;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -106,6 +107,11 @@ final class Manager implements Listener {
         if (dungeon.isRaided()) return;
         dungeon.setRaided(true);
         structure.saveJsonData();
+        // Clear chest
+        chest.setLootTable(null);
+        chest.update();
+        final Inventory inventory = chest.getInventory();
+        inventory.clear();
         final Player player = event.getPlayer();
         PluginPlayerEvent.Name.DUNGEON_LOOT.call(dungeonsPlugin(), player);
         if (structure.getBoundingBox().getSizeX() >= MIN_DUNGEON_LENGTH && structure.getBoundingBox().getSizeZ() >= MIN_DUNGEON_LENGTH) {
@@ -130,9 +136,6 @@ final class Manager implements Listener {
                 });
         } else {
             // Do the loot
-            Inventory inventory = chest.getInventory();
-            chest.setLootTable(null);
-            chest.update();
             try {
                 lootedDungeon = dungeon;
                 lootedBoundingBox = structure.getBoundingBox();
