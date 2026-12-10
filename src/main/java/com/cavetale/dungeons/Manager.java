@@ -7,12 +7,10 @@ import com.cavetale.core.struct.Cuboid;
 import com.cavetale.core.struct.Vec3i;
 import com.cavetale.mytems.Mytems;
 import com.cavetale.structure.cache.Structure;
-import io.papermc.paper.block.TileStateInventoryHolder;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
-import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -50,8 +48,6 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.CompassMeta;
-import org.bukkit.loot.LootContext;
-import org.bukkit.loot.LootTables;
 import org.bukkit.persistence.PersistentDataType;
 import static com.cavetale.core.exploits.PlayerPlacedBlocks.isPlayerPlaced;
 import static com.cavetale.dungeons.DungeonsPlugin.DUNGEON_KEY;
@@ -68,10 +64,6 @@ final class Manager implements Listener {
     private static final int MIN_DUNGEON_LENGTH = 12;
 
     private final String worldName;
-    private Cuboid lootedBoundingBox = null;
-    private Dungeon lootedDungeon = null;
-    private UUID lootingPlayer = null;
-    private ItemStack lootItem = null;
     private final Random random = ThreadLocalRandom.current();
 
     @EventHandler
@@ -135,22 +127,7 @@ final class Manager implements Listener {
                     block.getWorld().spawnParticle(Particle.LARGE_SMOKE, center, 32, 0.25, 0.25, 0.25, 0.1);
                 });
         } else {
-            // Do the loot
-            try {
-                lootedDungeon = dungeon;
-                lootedBoundingBox = structure.getBoundingBox();
-                lootingPlayer = player.getUniqueId();
-                lootItem = getLootPoolItem(1, 1, 1);
-                final LootContext lootContext = new LootContext.Builder(block.getLocation())
-                    .killer(player)
-                    .build();
-                LootTables.SIMPLE_DUNGEON.getLootTable().fillInventory(inventory, random, lootContext);
-            } finally {
-                lootedDungeon = null;
-                lootedBoundingBox = null;
-                lootingPlayer = null;
-                lootItem = null;
-            }
+            fillRewardChest(chest, inventory, player, dungeon, structure.getBoundingBox(), 1);
         }
     }
 
@@ -171,36 +148,83 @@ final class Manager implements Listener {
         dungeonsPlugin().getLogger().info("Deny " + event.getEventName() + " " + worldName + " " + block.getX() + " " + block.getY() + " " + block.getZ());
     }
 
-    @EventHandler(ignoreCancelled = true)
-    private void onLootGenerateInLootedDungeon(LootGenerateEvent event) {
-        if (lootedDungeon == null) return;
-        List<ItemStack> loot = event.getLoot();
-        loot.removeIf(it -> it != null && it.getType() == Material.FILLED_MAP);
-        new DungeonLootEvent(event.getLootContext().getLocation().getBlock(),
-                             Bukkit.getPlayer(lootingPlayer),
-                             lootedDungeon,
-                             lootedBoundingBox,
-                             loot).callEvent();
-        if (lootItem != null) {
-            loot.add(lootItem);
+    private void fillRewardChest(final Chest chest, final Inventory inventory, final Player player,
+                                 final Dungeon dungeon, final Cuboid boundingBox, final int rareChance) {
+        final Block block = chest.getBlock();
+        final ItemStack prize = getLootPoolItem(1, 1, rareChance);
+        final List<ItemStack> eventLoot = new ArrayList<>();
+        if (player != null) {
+            new DungeonLootEvent(block, player, dungeon, boundingBox, eventLoot).callEvent();
         }
+
+        final int columns = 9;
+        final int rows = inventory.getSize() / columns;
+        final int center = ((rows - 1) / 2) * columns + columns / 2;
+        inventory.setItem(center, prize);
         if (random.nextInt(3) == 0) {
-            loot.add(Mytems.KITTY_COIN.createItemStack());
+            inventory.setItem(center + columns, Mytems.KITTY_COIN.createItemStack());
         }
+        int gold = 0;
+        int silver = 0;
         for (int i = 0; i < 15; i += 1) {
             if (random.nextBoolean()) {
                 continue;
             } else if (random.nextBoolean()) {
-                loot.add(Mytems.GOLDEN_COIN.createItemStack());
+                gold += 1;
             } else {
-                loot.add(Mytems.SILVER_COIN.createItemStack());
+                silver += 1;
             }
         }
-        dungeonsPlugin().getLogger().info(event.getEventName() + " bonus item: "
-                                          + lootItem.getAmount() + "x" + ItemKinds.name(lootItem)
-                                          + (event.getLootContext().getKiller() instanceof Player player
-                                             ? " for " + player.getName()
-                                             : ""));
+        if (silver > 0) inventory.setItem(center - 1, Mytems.SILVER_COIN.createItemStack(silver));
+        if (gold > 0) inventory.setItem(center + 1, Mytems.GOLDEN_COIN.createItemStack(gold));
+
+        final List<Integer> eventSlots = new ArrayList<>();
+        for (final int column : new int[] {0, 8, 1, 7, 2, 6, 3, 5, 4}) {
+            for (int row = 0; row < rows; row += 1) {
+                final int slot = row * columns + column;
+                if (slot != center && slot != center - 1 && slot != center + 1 && slot != center + columns
+                    && inventory.getItem(slot) == null) {
+                    eventSlots.add(slot);
+                }
+            }
+        }
+        placeEventLoot(inventory, eventSlots, eventLoot, block);
+        dungeonsPlugin().getLogger().info("Dungeon bonus item: " + prize.getAmount() + "x " + ItemKinds.name(prize)
+                                          + (player != null ? " for " + player.getName() : ""));
+    }
+
+    private void placeEventLoot(final Inventory inventory, final List<Integer> slots,
+                                final List<ItemStack> loot, final Block block) {
+        int nextSlot = 0;
+        int dropped = 0;
+        for (final ItemStack item : loot) {
+            if (item == null || item.getType().isAir() || item.getAmount() <= 0) continue;
+            final int max = Math.min(item.getMaxStackSize(), inventory.getMaxStackSize());
+            int remaining = item.getAmount();
+            while (remaining > 0 && nextSlot < slots.size()) {
+                final int amount = Math.min(max, remaining);
+                inventory.setItem(slots.get(nextSlot++), item.asQuantity(amount));
+                remaining -= amount;
+            }
+            // Keep each contribution in its own slot unless the chest fills up.
+            for (int i = 0; remaining > 0 && i < nextSlot; i += 1) {
+                final int slot = slots.get(i);
+                final ItemStack stack = inventory.getItem(slot);
+                if (stack == null || !stack.isSimilar(item) || stack.getAmount() >= max) continue;
+                final int amount = Math.min(max - stack.getAmount(), remaining);
+                inventory.setItem(slot, stack.asQuantity(stack.getAmount() + amount));
+                remaining -= amount;
+            }
+            while (remaining > 0) {
+                final int amount = Math.min(max, remaining);
+                block.getWorld().dropItemNaturally(block.getLocation().add(0.5, 1.0, 0.5), item.asQuantity(amount));
+                dropped += amount;
+                remaining -= amount;
+            }
+        }
+        if (dropped > 0) {
+            dungeonsPlugin().getLogger().warning("Dropped " + dropped + " dungeon loot items beside the full chest at " + block.getLocation());
+        }
     }
 
     private ItemStack getLootPoolItem(int dudChance, int treasureChance, int rareChance) {
@@ -228,8 +252,6 @@ final class Manager implements Listener {
             dud.add(new ItemStack(Material.SADDLE));
             dud.add(new ItemStack(Material.GHAST_TEAR, 16));
             dud.add(Mytems.COPPER_COIN.createItemStack(64));
-            dud.add(new ItemStack(Material.MANGROVE_LOG, 64));
-            dud.add(new ItemStack(Material.SMALL_DRIPLEAF, 64));
             for (int i = 0; i < dudChance; i += 1) {
                 result.add(dud);
             }
@@ -465,21 +487,7 @@ final class Manager implements Listener {
         Bukkit.getScheduler().runTask(dungeonsPlugin(), () -> {
                 block.setType(Material.CHEST);
                 if (!(block.getState() instanceof Chest chest)) return;
-                try {
-                    lootedDungeon = dungeon;
-                    lootedBoundingBox = structure.getBoundingBox();
-                    lootingPlayer = player.getUniqueId();
-                    lootItem = getLootPoolItem(1, 1, 6);
-                    final LootContext lootContext = new LootContext.Builder(block.getLocation())
-                        .killer(player)
-                        .build();
-                    LootTables.SIMPLE_DUNGEON.getLootTable().fillInventory(chest.getInventory(), random, lootContext);
-                } finally {
-                    lootedDungeon = null;
-                    lootedBoundingBox = null;
-                    lootingPlayer = null;
-                    lootItem = null;
-                }
+                fillRewardChest(chest, chest.getInventory(), player, dungeon, structure.getBoundingBox(), 6);
             });
     }
 }

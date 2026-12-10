@@ -12,8 +12,8 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Called after a previously unraided dungeon is looted for the first
- * time.
+ * Called when a dungeon reward chest is being filled. The loot list
+ * starts empty and accepts bonus items from listeners.
  */
 @Getter @RequiredArgsConstructor
 public final class DungeonLootEvent extends Event {
@@ -31,10 +31,10 @@ public final class DungeonLootEvent extends Event {
     }
 
     /**
-     * Add a new loot item to a random empty item slot.  Fail if there
-     * is no empty slot.  Do not attempt to stack any slots.
+     * Queue an item for placement in the reward chest. Overflow may be
+     * dropped beside the chest.
      * @param item the item
-     * @return true if the item was added, false otherwise
+     * @return true once the item has been queued
      */
     public boolean addItem(@NonNull ItemStack item) {
         loot.add(item);
