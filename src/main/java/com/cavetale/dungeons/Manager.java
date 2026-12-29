@@ -314,7 +314,9 @@ final class Manager implements Listener {
      */
     public void onPlayerInteractCompass(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_BLOCK
-            && event.getAction() != Action.RIGHT_CLICK_AIR) return;
+            && event.getAction() != Action.RIGHT_CLICK_AIR) {
+            return;
+        }
         Player player = event.getPlayer();
         if (!player.getWorld().getName().equals(worldName)) return;
         ItemStack item = event.getItem();
