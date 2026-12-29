@@ -8,6 +8,7 @@ import com.cavetale.core.struct.Vec3i;
 import com.cavetale.mytems.Mytems;
 import com.cavetale.structure.cache.Structure;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
@@ -189,8 +190,29 @@ final class Manager implements Listener {
             }
         }
         placeEventLoot(inventory, eventSlots, eventLoot, block);
+        fillEmptySlots(inventory);
         dungeonsPlugin().getLogger().info("Dungeon bonus item: " + prize.getAmount() + "x " + ItemKinds.name(prize)
                                           + (player != null ? " for " + player.getName() : ""));
+    }
+
+    /**
+     * Fill all remaining slots with single gems so the chest does not
+     * look like it was already looted: 1-3 rubies, the rest diamonds.
+     */
+    private void fillEmptySlots(final Inventory inventory) {
+        final List<Integer> emptySlots = new ArrayList<>();
+        for (int slot = 0; slot < inventory.getSize(); slot += 1) {
+            final ItemStack item = inventory.getItem(slot);
+            if (item == null || item.isEmpty()) emptySlots.add(slot);
+        }
+        Collections.shuffle(emptySlots, random);
+        final int rubies = 1 + random.nextInt(3);
+        for (int i = 0; i < emptySlots.size(); i += 1) {
+            final ItemStack gem = i < rubies
+                ? Mytems.RUBY.createItemStack()
+                : new ItemStack(Material.DIAMOND);
+            inventory.setItem(emptySlots.get(i), gem);
+        }
     }
 
     private void placeEventLoot(final Inventory inventory, final List<Integer> slots,
